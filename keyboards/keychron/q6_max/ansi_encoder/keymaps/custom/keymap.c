@@ -67,12 +67,24 @@ uint8_t  g_reactive_fade_fg_h;
 uint8_t  g_reactive_fade_fg_s;
 uint16_t g_reactive_fade_duration;
 
+// --- Knob wave state ---
+
+#define KNOB_WAVE_NONE  0
+#define KNOB_WAVE_LEFT  1
+#define KNOB_WAVE_RIGHT 2
+#define KNOB_WAVE_BOTH  3
+
+uint8_t  g_knob_wave_direction;
+uint32_t g_knob_wave_start_time;
+uint8_t  g_knob_wave_speed;
+
 // --- EEPROM / VIA ---
 
 enum reactive_fade_dual_value_id {
-    id_rf_bg_color = 1,
-    id_rf_fg_color = 2,
-    id_rf_duration = 3,
+    id_rf_bg_color    = 1,
+    id_rf_fg_color    = 2,
+    id_rf_duration    = 3,
+    id_rf_wave_speed  = 4,
 };
 
 static void reactive_fade_dual_load_defaults(void) {
@@ -81,6 +93,7 @@ static void reactive_fade_dual_load_defaults(void) {
     g_reactive_fade_fg_h     = REACTIVE_FADE_DUAL_DEFAULT_FG_H;
     g_reactive_fade_fg_s     = REACTIVE_FADE_DUAL_DEFAULT_FG_S;
     g_reactive_fade_duration = REACTIVE_FADE_DUAL_DEFAULT_DURATION;
+    g_knob_wave_speed        = REACTIVE_FADE_DUAL_DEFAULT_WAVE_SPEED;
 }
 
 static void reactive_fade_dual_load_eeprom(void) {
@@ -92,9 +105,13 @@ static void reactive_fade_dual_load_eeprom(void) {
     g_reactive_fade_fg_h     = config[2];
     g_reactive_fade_fg_s     = config[3];
     g_reactive_fade_duration = ((uint16_t)config[4] << 8) | config[5];
+    g_knob_wave_speed        = config[6];
 
     if (g_reactive_fade_duration == 0 || g_reactive_fade_duration > 2000) {
         reactive_fade_dual_load_defaults();
+    }
+    if (g_knob_wave_speed == 0 || g_knob_wave_speed > 200) {
+        g_knob_wave_speed = REACTIVE_FADE_DUAL_DEFAULT_WAVE_SPEED;
     }
 }
 
@@ -106,6 +123,7 @@ static void reactive_fade_dual_save_eeprom(void) {
     config[3] = g_reactive_fade_fg_s;
     config[4] = g_reactive_fade_duration >> 8;
     config[5] = g_reactive_fade_duration & 0xFF;
+    config[6] = g_knob_wave_speed;
     via_update_custom_config(config, 0, VIA_EEPROM_CUSTOM_CONFIG_SIZE);
 }
 
@@ -121,6 +139,9 @@ static void reactive_fade_dual_set_value(uint8_t value_id, uint8_t *value_data) 
             break;
         case id_rf_duration:
             g_reactive_fade_duration = ((uint16_t)value_data[0] << 8) | value_data[1];
+            break;
+        case id_rf_wave_speed:
+            g_knob_wave_speed = value_data[0];
             break;
     }
 }
@@ -138,6 +159,9 @@ static void reactive_fade_dual_get_value(uint8_t value_id, uint8_t *value_data) 
         case id_rf_duration:
             value_data[0] = g_reactive_fade_duration >> 8;
             value_data[1] = g_reactive_fade_duration & 0xFF;
+            break;
+        case id_rf_wave_speed:
+            value_data[0] = g_knob_wave_speed;
             break;
     }
 }
@@ -179,6 +203,9 @@ void keyboard_post_init_user(void) {
     for (uint8_t i = 0; i < RGB_MATRIX_LED_COUNT; i++) {
         g_key_release_time[i] = now - 10000;
     }
+
+    g_knob_wave_direction = KNOB_WAVE_NONE;
+    g_knob_wave_start_time = 0;
 }
 
 // --- Key press/release tracking ---
@@ -190,6 +217,27 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 
     uint8_t row = record->event.key.row;
     uint8_t col = record->event.key.col;
+
+    if (IS_ENCODEREVENT(record->event)) {
+        if (record->event.pressed) {
+            if (record->event.type == ENCODER_CCW_EVENT) {
+                g_knob_wave_direction  = KNOB_WAVE_LEFT;
+                g_knob_wave_start_time = timer_read32();
+            } else if (record->event.type == ENCODER_CW_EVENT) {
+                g_knob_wave_direction  = KNOB_WAVE_RIGHT;
+                g_knob_wave_start_time = timer_read32();
+            }
+        }
+        return true;
+    }
+
+    if (row == 0 && col == 13) {
+        if (record->event.pressed) {
+            g_knob_wave_direction  = KNOB_WAVE_BOTH;
+            g_knob_wave_start_time = timer_read32();
+        }
+    }
+
     uint8_t led_index = g_led_config.matrix_co[row][col];
 
     if (led_index != NO_LED && led_index < RGB_MATRIX_LED_COUNT) {

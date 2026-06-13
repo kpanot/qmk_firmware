@@ -82,6 +82,12 @@
               "type": "range",
               "options": [50, 2000],
               "content": ["id_reactive_fade_duration", 0, 3]
+            },
+            {
+              "label": "Knob Wave Speed (ms/key)",
+              "type": "range",
+              "options": [10, 200],
+              "content": ["id_reactive_fade_wave_speed", 0, 4]
             }
           ]
         }
